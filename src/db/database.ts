@@ -3,6 +3,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Goal, User, WeightEntry } from "../types";
 
+const migrations = ["001_create_tables.sql", "002_add_constraints.sql"];
+
 export function createDatabase(path: string): Database {
     // tests use :memory:
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -11,8 +13,16 @@ export function createDatabase(path: string): Database {
     // sqlite has foreign keys off by default
     db.exec("PRAGMA foreign_keys = ON");
 
-    const schema = readFileSync(join(import.meta.dir, "schema.sql"), "utf8");
-    db.exec(schema);
+    // user_version is 0 on new db
+    const { user_version } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!;
+    for (let version = user_version; version < migrations.length; version++) {
+        const sql = readFileSync(join(import.meta.dir, "migrations", migrations[version]!), "utf8");
+        db.transaction(() => {
+            db.exec(sql);
+            db.exec(`PRAGMA user_version = ${version + 1}`);
+        })();
+    }
+
     return db;
 }
 
